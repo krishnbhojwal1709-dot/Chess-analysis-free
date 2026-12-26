@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,7 +20,18 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk StockfishChess.apk
       - uses: actions/upload-artifact@v4
         with:
           name: StockfishChess-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: StockfishChess.apk
+      - name: Publish APK as the "latest" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest StockfishChess.apk \
+            --title "Stockfish Chess (latest build)" \
+            --notes "Built from ${GITHUB_SHA::7}. Download StockfishChess.apk on your phone and open it to install." \
+            --target "$GITHUB_SHA"
