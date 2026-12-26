@@ -121,11 +121,19 @@ input[type=range]{flex:1;accent-color:var(--acc);min-width:120px}
 .mv i{width:18px;height:18px;flex:none;border-radius:50%;display:grid;place-items:center;color:#fff;font-style:normal;font-size:9.5px;font-weight:800;letter-spacing:-.05em}
 .mv i.pend{background:var(--line)}
 .empty{color:var(--mute);font-size:14px;padding:10px}
-.acc{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
-.acc div{border-radius:9px;padding:8px 10px;text-align:center}
+.acc{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.acc>div{border-radius:12px;padding:10px 8px 10px;display:grid;justify-items:center;gap:2px}
 .acc .aw{background:#f4f3ef;color:#2b2926}.acc .ab{background:#403d39;color:#f4f3ef}
-.acc b{display:block;font-size:26px;line-height:1.1;font-weight:800}
-.acc small{font-size:12px;opacity:.8}
+.dial{position:relative;width:min(108px,100%);aspect-ratio:1}
+.dial svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.dial .trk{fill:none;stroke:currentColor;opacity:.14;stroke-width:7}
+.dial .val{fill:none;stroke-width:7;stroke-linecap:round;transition:stroke-dashoffset .6s ease,stroke .3s}
+.dial b{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;font-weight:800;letter-spacing:-.02em}
+.acc small{font-size:12.5px;font-weight:600;opacity:.85}
+.tier{font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;color:#fff;min-height:18px}
+.graph{position:relative;margin:2px 0 12px}
+.graph svg{display:block;width:100%;height:96px;border-radius:8px;cursor:pointer;touch-action:pan-y}
+.graph p{margin:4px 0 0;font-size:12px;color:var(--mute)}
 .cnt{width:100%;border-collapse:collapse;font-size:14px}
 .cnt td{padding:4px 2px}
 .cnt td:first-child,.cnt td:last-child{width:44px;text-align:center;font-weight:700}
@@ -175,7 +183,11 @@ details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;alig
 
   <div class="card">
     <h2>Game review</h2>
-    <div class="acc"><div class="aw"><small>White accuracy</small><b id="accw">–</b></div><div class="ab"><small>Black accuracy</small><b id="accb">–</b></div></div>
+    <div class="acc">
+      <div class="aw"><div class="dial"><svg viewBox="0 0 64 64"><circle class="trk" cx="32" cy="32" r="27"/><circle class="val" id="ringw" cx="32" cy="32" r="27" stroke-dasharray="169.65" stroke-dashoffset="169.65"/></svg><b id="accw">–</b></div><small id="accnw">White</small><span class="tier" id="tierw"></span></div>
+      <div class="ab"><div class="dial"><svg viewBox="0 0 64 64"><circle class="trk" cx="32" cy="32" r="27"/><circle class="val" id="ringb" cx="32" cy="32" r="27" stroke-dasharray="169.65" stroke-dashoffset="169.65"/></svg><b id="accb">–</b></div><small id="accnb">Black</small><span class="tier" id="tierb"></span></div>
+    </div>
+    <div class="graph"><svg id="graph" aria-label="Evaluation graph: tap to jump to a move"></svg><p>Advantage over the game. Tap the graph to jump to a move.</p></div>
     <table class="cnt" id="counts"></table>
     <div class="prog"><div id="progbar"></div></div>
     <p class="note" id="prognote"></p>
@@ -326,7 +338,7 @@ function evText(e){
   if(e.mate!=null)return (e.mate>0?'M':'-M')+Math.abs(e.mate);
   const v=e.cp/100;return (v>0?'+':'')+v.toFixed(1);
 }
-const accOf=loss=>Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*loss)-3.1669));
+const accOf=loss=>Math.max(0,Math.min(100,103.1668100711649*Math.exp(-0.04354415386753951*loss)-3.166924740191411+1));
 function uciToSan(fen,u){const g=new Chess(fen);const m=g.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});return m?m.san:u}
 function pvSan(fen,pv,n){const g=new Chess(fen);const out=[];for(const u of pv.slice(0,n)){const m=g.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!m)break;out.push(m.san)}return out}
 
@@ -364,7 +376,7 @@ function classify(i){
   const loss=Math.max(0,bestWin-played);
   const r={loss,bestWin,played,best:best.pv[0],acc:accOf(loss),k:null};
   if(new Chess(fb).moves().length===1){r.k='forced';r.acc=100;return r}
-  if(isBook(i)){r.k='book';r.acc=Math.max(r.acc,90);return r}
+  if(isBook(i)){r.k='book';return r}
   let k=isBest?'best':loss<=2?'excellent':loss<=5?'good':loss<=10?'inaccuracy':loss<=20?'mistake':'blunder';
   if(loss<=2&&played>=40&&isSac(fb,fa,m))k='brilliant';
   else if((isBest||loss<=1)&&A0.lines[1]){
@@ -509,7 +521,7 @@ function renderPlayers(){
   const esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
   const pn=s=>{const n=hdr[s==='w'?'White':'Black'],el=hdr[s==='w'?'WhiteElo':'BlackElo'];return n?esc(n)+(el?' <small>('+esc(el)+')</small>':''):(s==='w'?'White':'Black')};
   const name=s=>mode==='cpu'?(s===color?'You':'Stockfish <small>level '+level+'</small>'):pn(s);
-  const acc=s=>{const a=cls.filter((c,i)=>c&&moves[i].color===s);return a.length?(a.reduce((x,c)=>x+c.acc,0)/a.length).toFixed(1):''};
+  const ga=gameAccuracy(),acc=s=>ga[s]==null?'':ga[s].toFixed(1);
   $('ptop').innerHTML=`<span>${name(top)}</span><small>${acc(top)?'accuracy '+acc(top):''}</small>`;
   $('pbot').innerHTML=`<span>${name(bot)}</span><small>${acc(bot)?'accuracy '+acc(bot):''}</small>`;
 }
@@ -544,11 +556,53 @@ function renderMoves(){
   const on=$('moves').querySelector('.mv.on');
   if(on){const box=$('moves'),r=on.getBoundingClientRect(),b=box.getBoundingClientRect();if(r.top<b.top||r.bottom>b.bottom)box.scrollTop+=r.top-b.top-b.height/2}
 }
-function renderSummary(){
-  for(const s of ['w','b']){
-    const a=cls.filter((c,i)=>c&&moves[i].color===s);
-    $(s==='w'?'accw':'accb').textContent=a.length?(a.reduce((x,c)=>x+c.acc,0)/a.length).toFixed(1):'–';
+function gameAccuracy(){
+  const n=cls.length,res={w:null,b:null};
+  if(!n||cls.some(c=>!c))return res;
+  const wins=cls.map((c,i)=>moves[i].color==='w'?c.bestWin:100-c.bestWin);
+  const lc=cls[n-1];wins.push(moves[n-1].color==='w'?lc.played:100-lc.played);
+  const ws=Math.max(2,Math.min(8,Math.floor(n/10)));
+  const wins2=wins.length>=ws?wins:wins.concat(Array(ws-wins.length).fill(wins[wins.length-1]));
+  const windows=[];
+  for(let k=0;k<ws-2;k++)windows.push(wins2.slice(0,ws));
+  for(let k=0;k+ws<=wins2.length;k++)windows.push(wins2.slice(k,k+ws));
+  const sd=a=>{const m=a.reduce((x,y)=>x+y,0)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/a.length)};
+  for(const side of ['w','b']){
+    let sw=0,sa=0,inv=0,cnt=0;
+    cls.forEach((c,i)=>{
+      if(moves[i].color!==side)return;
+      const w=Math.max(0.5,Math.min(12,sd(windows[Math.min(i,windows.length-1)])));
+      sw+=w;sa+=c.acc*w;inv+=1/Math.max(c.acc,1);cnt++;
+    });
+    if(cnt)res[side]=(sa/sw+cnt/inv)/2;
   }
+  return res;
+}
+const TIERS=[[90,'Excellent','#1fa37a'],[80,'Strong','#81b64c'],[70,'Solid','#c3a32a'],[55,'Shaky','#e58f2a'],[0,'Rough','#ca3431']];
+function drawGraph(){
+  const svg=$('graph');if(!svg)return;
+  const W=svg.clientWidth||300,H=96,n=moves.length;
+  if(!n){svg.innerHTML='';return}
+  const pts=fens.map(f=>{const e=evalOf(f);return e?wp(e):null});
+  pts[0]=pts[0]??50;
+  for(let j=1;j<pts.length;j++)if(pts[j]==null)pts[j]=pts[j-1];
+  const x=j=>j/n*W,y=v=>H-v/100*H;
+  let d=`M0 ${H} `+pts.map((v,j)=>`L${x(j).toFixed(1)} ${y(v).toFixed(1)}`).join(' ')+` L${W} ${H} Z`;
+  let dots='';
+  cls.forEach((c,i)=>{if(!c||!['brilliant','great','mistake','miss','blunder'].includes(c.k))return;dots+=`<circle cx="${x(i+1).toFixed(1)}" cy="${y(pts[i+1]).toFixed(1)}" r="4" fill="${CL[c.k].c}" stroke="#fff" stroke-width="1.5"/>`});
+  svg.innerHTML=`<rect width="${W}" height="${H}" fill="#403d39"/><path d="${d}" fill="#f4f3ef"/><line x1="0" x2="${W}" y1="${H/2}" y2="${H/2}" stroke="#8a867d" stroke-width="1" stroke-dasharray="3 3"/><line x1="${x(viewIdx).toFixed(1)}" x2="${x(viewIdx).toFixed(1)}" y1="0" y2="${H}" stroke="#81b64c" stroke-width="2"/>${dots}`;
+}
+function renderSummary(){
+  const ga=gameAccuracy();
+  for(const s of ['w','b']){
+    const v=ga[s],ring=$('ring'+s),t=TIERS.find(x=>v!=null&&v>=x[0]);
+    $('acc'+s).textContent=v==null?'–':v.toFixed(1);
+    ring.style.strokeDashoffset=v==null?169.65:(169.65*(1-v/100)).toFixed(2);
+    ring.style.stroke=t?t[2]:'transparent';
+    $('tier'+s).textContent=t?t[1]:'';$('tier'+s).style.background=t?t[2]:'transparent';
+    $('accn'+s).innerHTML=mode==='cpu'?(s===color?'You':'Stockfish'):(typeof hdr!=='undefined'&&hdr[s==='w'?'White':'Black']?String(hdr[s==='w'?'White':'Black']).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'):(s==='w'?'White':'Black'));
+  }
+  drawGraph();
   const cnt=(k,s)=>cls.filter((c,i)=>c&&c.k===k&&moves[i].color===s).length;
   $('counts').innerHTML=ORDER.map(k=>`<tr><td>${cnt(k,'w')}</td><td>${badgeHtml(k)}${CL[k].n}</td><td>${cnt(k,'b')}</td></tr>`).join('');
   const tot=fens.filter(f=>!termEval(f)).length,done=fens.filter(f=>!termEval(f)&&an[f]).length;
@@ -628,6 +682,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowLeft'){go(viewIdx-1);e.preventDefault()}
   if(e.key==='ArrowRight'){go(viewIdx+1);e.preventDefault()}
 });
+{const g=$('graph');const jump=e=>{const b=g.getBoundingClientRect();if(!moves.length)return;go(Math.round((e.clientX-b.left)/b.width*moves.length))};g.addEventListener('click',jump);new ResizeObserver(()=>drawGraph()).observe(g)}
 $('moves').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b)go(+b.dataset.i)});
 $('mCpu').onclick=()=>{if(mode==='cpu')return;mode='cpu';newGame()};
 $('mPvp').onclick=()=>{if(mode==='pvp')return;mode='pvp';thinking=false;gen++;for(const k in pending)delete pending[k];render();runAnalysis()};
