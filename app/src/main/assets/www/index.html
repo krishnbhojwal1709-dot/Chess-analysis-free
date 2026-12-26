@@ -182,15 +182,20 @@ details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;alig
   </div>
 
   <div class="card">
-    <details>
-      <summary>Review a game from PGN or FEN</summary>
-      <textarea id="pgn" placeholder="Paste a PGN, or a FEN to start from a position"></textarea>
+    <details id="pgnbox" open>
+      <summary>Review a game (PGN file, paste or share)</summary>
+      <div class="row" style="margin-top:4px">
+        <button class="btn go" id="openfile">Open PGN file</button>
+        <input type="file" id="pgnfile" hidden>
+        <select id="gamepick" hidden aria-label="Choose a game from the file"></select>
+      </div>
+      <textarea id="pgn" placeholder="…or paste a PGN here, or a FEN to start from a position" style="margin-top:10px"></textarea>
       <div class="row">
         <button class="btn go" id="loadpgn">Load and review</button>
         <button class="btn" id="sample">Try a sample game</button>
         <button class="btn" id="copypgn">Copy PGN</button>
       </div>
-      <p class="note" id="pgnmsg">The sample is Morphy's 1858 "Opera Game".</p>
+      <p class="note" id="pgnmsg">Tip: in the chess.com or Lichess app, share a game's PGN and pick Stockfish Chess to review it here.</p>
     </details>
   </div>
   <p class="note">Engine: Stockfish 10 (stockfish.js, GPL v3) running on your phone, offline. Pieces: cburnett (CC BY-SA). Verdicts follow chess.com's idea using win-percentage loss; they are an approximation, not chess.com's own algorithm.</p>
@@ -400,7 +405,7 @@ function resetTo(startFen,list){
   for(const mv of list||[]){const r=game.move(mv);if(!r)break;moves.push(r);fens.push(game.fen())}
   viewIdx=moves.length;sel=null;thinking=false;
 }
-function newGame(){resetTo(START,[]);flipped=mode==='cpu'&&color==='b';render();runAnalysis();maybeCpu()}
+function newGame(){hdr={};resetTo(START,[]);flipped=mode==='cpu'&&color==='b';render();runAnalysis();maybeCpu()}
 function applyMove(mv){
   if(viewIdx<moves.length){
     while(game.history().length>viewIdx)game.undo();
@@ -501,7 +506,9 @@ function renderEval(){
 }
 function renderPlayers(){
   const top=flipped?'w':'b',bot=flipped?'b':'w';
-  const name=s=>mode==='cpu'?(s===color?'You':'Stockfish <small>level '+level+'</small>'):(s==='w'?'White':'Black');
+  const esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  const pn=s=>{const n=hdr[s==='w'?'White':'Black'],el=hdr[s==='w'?'WhiteElo':'BlackElo'];return n?esc(n)+(el?' <small>('+esc(el)+')</small>':''):(s==='w'?'White':'Black')};
+  const name=s=>mode==='cpu'?(s===color?'You':'Stockfish <small>level '+level+'</small>'):pn(s);
   const acc=s=>{const a=cls.filter((c,i)=>c&&moves[i].color===s);return a.length?(a.reduce((x,c)=>x+c.acc,0)/a.length).toFixed(1):''};
   $('ptop').innerHTML=`<span>${name(top)}</span><small>${acc(top)?'accuracy '+acc(top):''}</small>`;
   $('pbot').innerHTML=`<span>${name(bot)}</span><small>${acc(bot)?'accuracy '+acc(bot):''}</small>`;
@@ -631,30 +638,72 @@ $('hint').onchange=e=>{hint=e.target.checked;render()};
 $('newg').onclick=newGame;
 $('undo').onclick=undo;
 $('flip').onclick=()=>{flipped=!flipped;render()};
+/* strip what chess.js 0.10 can't read: comments, clocks, variations, NAGs, !? marks */
+function cleanPgn(t){
+  t=t.replace(/\r/g,'').replace(/^\uFEFF/,'').replace(/\{[^}]*\}/g,' ').replace(/;[^\n]*/g,' ');
+  let prev;do{prev=t;t=t.replace(/\([^()]*\)/g,' ')}while(t!==prev);
+  const head=(t.match(/^(\s*\[[^\]\n]*\]\s*)*/)||[''])[0],body=t.slice(head.length);
+  return head+body.replace(/\$\d+/g,' ').replace(/([a-hNBRQKO1-8x=+#-])[!?]+/g,'$1').replace(/\d+\.\.\./g,' ').replace(/[ \t]+/g,' ');
+}
+function splitGames(t){
+  return t.replace(/\r/g,'').split(/\n\s*\n(?=\s*\[)/).map(x=>x.trim()).filter(x=>/\d\.|^\[FEN/m.test(x)||/[a-h][1-8]/.test(x.replace(/\[[^\]]*\]/g,'')));
+}
+function hdrOf(t){const h={};for(const m of t.matchAll(/\[(\w+)\s+"([^"]*)"\]/g))h[m[1]]=m[2];return h}
+let hdr={};
 function loadText(t){
   t=t.trim();if(!t)return false;
   const g=new Chess();
-  if(/^[rnbqkpRNBQKP1-8\/]+ [wb] /.test(t)&&g.load(t)){mode='pvp';resetTo(t,[]);return true}
-  if(!g.load_pgn(t,{sloppy:true}))return false;
+  if(/^[rnbqkpRNBQKP1-8\/]+ [wb] /.test(t)&&g.load(t)){mode='pvp';hdr={};resetTo(t,[]);return true}
+  if(!g.load_pgn(cleanPgn(t),{sloppy:true}))return false;
   const h=g.history({verbose:true}),fen=g.header().FEN||START;
+  hdr=hdrOf(t);
   mode='pvp';resetTo(fen,h.map(m=>({from:m.from,to:m.to,promotion:m.promotion})));viewIdx=0;return true;
 }
-$('loadpgn').onclick=()=>{
+function gameLabel(t,i){const h=hdrOf(t);return (i+1)+'. '+(h.White||'White')+' vs '+(h.Black||'Black')+(h.Result&&h.Result!=='*'?' ('+h.Result+')':'')+(h.Date&&!/\?/.test(h.Date)?' · '+h.Date:'')}
+let fileGames=[];
+function loadGames(text,from){
+  if(/^\s*https?:\/\//.test(text)&&!/\[|\d\./.test(text)){$('pgnmsg').textContent='That is a link, not a PGN. In the chess.com or Lichess app, choose Share → PGN (or Copy PGN) instead.';return false}
+  fileGames=splitGames(text);
+  const pick=$('gamepick');
+  if(fileGames.length>1){
+    pick.innerHTML=fileGames.map((g,i)=>`<option value="${i}">${gameLabel(g,i).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}</option>`).join('');
+    pick.hidden=false;pick.value='0';
+  }else{pick.hidden=true;fileGames=[text]}
+  $('pgn').value=fileGames[0];
+  const ok=reviewNow();
+  if(ok&&fileGames.length>1)$('pgnmsg').textContent=`${from} has ${fileGames.length} games. Showing game 1; pick another above.`;
+  return ok;
+}
+function reviewNow(){
   const ok=loadText($('pgn').value);
   $('pgnmsg').textContent=ok?'Loaded. Stockfish is reviewing every move; step through with the arrows.':'That doesn\'t look like a valid PGN or FEN.';
-  if(ok){flipped=false;render();runAnalysis()}
+  if(ok){flipped=false;render();runAnalysis();window.scrollTo({top:0,behavior:'smooth'})}
+  return ok;
+}
+$('openfile').onclick=()=>{$('pgnfile').value='';$('pgnfile').click()};
+$('pgnfile').onchange=e=>{
+  const f=e.target.files&&e.target.files[0];if(!f)return;
+  if(f.size>5e6){$('pgnmsg').textContent='That file is too big to be a PGN.';return}
+  const rd=new FileReader();
+  rd.onload=()=>loadGames(String(rd.result||''),'This file');
+  rd.onerror=()=>{$('pgnmsg').textContent='Could not read that file.'};
+  rd.readAsText(f);
 };
+$('gamepick').onchange=e=>{$('pgn').value=fileGames[+e.target.value]||'';reviewNow()};
+/* called by the Android app when a PGN is shared to it */
+window.loadSharedPgn=t=>{$('pgnbox').open=true;loadGames(String(t||''),'The shared text')};
+$('loadpgn').onclick=()=>{$('gamepick').hidden=true;loadGames($('pgn').value,'This text')};
 $('sample').onclick=()=>{$('pgn').value=SAMPLE;$('loadpgn').onclick()};
 $('copypgn').onclick=async()=>{try{await navigator.clipboard.writeText(game.pgn());$('pgnmsg').textContent='PGN copied.'}catch(_){$('pgn').value=game.pgn();$('pgnmsg').textContent='Copy blocked, so the PGN is in the box above.'}};
 
 /* ---------- boot + keep state across reloads ---------- */
-const snap=()=>({start:fens[0],ms:moves.map(m=>({from:m.from,to:m.to,promotion:m.promotion})),mode,color,level,depth,flipped,hint,viewIdx});
+const snap=()=>({start:fens[0],ms:moves.map(m=>({from:m.from,to:m.to,promotion:m.promotion})),mode,color,level,depth,flipped,hint,viewIdx,hdr});
 let booted=false;
 function save(){if(!booted)return;try{localStorage.setItem('sfchess',JSON.stringify(snap()))}catch(_){}}
 function start(d){
   d=d||{};
   if(d.mode)mode=d.mode;if(d.color)color=d.color;if(d.level)level=d.level;if(d.depth)depth=d.depth;
-  hint=!!d.hint;
+  hint=!!d.hint;hdr=d.hdr||{};
   $('color').value=color;$('level').value=level;$('depth').value=depth;$('hint').checked=hint;
   resetTo(d.start||START,d.ms||[]);
   flipped=d.flipped!=null?d.flipped:(mode==='cpu'&&color==='b');
