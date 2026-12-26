@@ -1,8 +1,12 @@
 # Stockfish Chess for Android
 
-Play Stockfish or analyse games, with every move labelled
-Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Miss or Blunder.
-Runs fully offline: Stockfish 10 is bundled inside the app.
+A chess training app that runs fully offline (Stockfish 10 is bundled inside):
+
+- **Play** 8 fictional bots, from beginner to full-strength Stockfish, each with its own style
+- **Coach** explains your moves in plain words and lets you take back mistakes
+- **Puzzles** generated with Stockfish, with a puzzle rating, themes, hints and a daily puzzle
+- **Learn** 24 opening courses plus 3,865 named openings, variations and gambits to drill
+- **Review** any game (PGN file, paste or share) with chess.com-style move labels and accuracy
 
 ## Option A: build with Android Studio (easiest on a computer)
 1. Install Android Studio (free): https://developer.android.com/studio
